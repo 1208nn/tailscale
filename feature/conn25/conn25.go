@@ -650,10 +650,7 @@ func (c *Conn25) handleConnectorTransitIPRequest(n tailcfg.NodeView, peerCaps ta
 
 		// The grant that gives the peer access to the app also carries the
 		// protocols and ports it may use, which get stored with the mapping
-		// and enforced once per flow by
-		// [connector.realIPForTransitIPConnection]. This is the only time the
-		// grant is read, so the stored ranges are the ones it carried when the
-		// mapping was registered.
+		// and enforced once per flow by [connector.realIPForTransitIPConnection].
 		ports, hasCap, err := appProtoPortRanges(peerCaps, each.App)
 		if !hasCap {
 			resp.TransitIPs = append(resp.TransitIPs, TransitIPResponse{

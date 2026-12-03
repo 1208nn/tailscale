@@ -26,10 +26,7 @@ const (
 	// packet it admits for the datapath to judge. The filter logs it with an
 	// Accept verdict, which is not final: the datapath may still drop the
 	// packet, for an unmapped transit IP or for a protocol and port the
-	// peer's grant does not permit. The wording says so, because a log line
-	// reading as a plain accept next to a packet that was dropped is worse
-	// than no line at all. The drop itself is logged by
-	// [tailscale.com/net/tstun.Wrapper.RejectInboundDueToACL].
+	// peer's grant does not permit.
 	connectorPendingReason = "app connector transit IP, pending datapath verdict"
 )
 

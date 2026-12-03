@@ -404,10 +404,6 @@ func TestHandlePacketFromWireGuard(t *testing.T) {
 				}, nil),
 			},
 			{
-				// The peer has a mapping, but is reaching past the grant it
-				// registered under. Unlike the unmapped case there is nothing
-				// to re-register, so no TSMP goes out from here; the drop is
-				// reported as the ACL drop it is instead.
 				description:            "drop-ungranted-port",
 				src:                    netip.AddrPortFrom(tn.clientSrcIP, clientPort),
 				dst:                    netip.AddrPortFrom(tn.transitIP, serverPort+1),

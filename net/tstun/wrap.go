@@ -1170,9 +1170,7 @@ func (t *Wrapper) RejectInboundDueToACL(p *packet.Parsed, why string) {
 }
 
 // rejectInbound counts an inbound policy drop of p and, where the sender can
-// be told about it, tells them. reason is how the rejection is described to
-// the sender. It does not log; the filter logs its own drops through
-// [tailscale.com/wgengine/filter.Filter.RunIn] before reaching here.
+// be told about it, tells them. reason is how the rejection is described to the sender.
 func (t *Wrapper) rejectInbound(p *packet.Parsed, reason packet.TailscaleRejectReason) {
 	metricPacketInDropFilter.Add(1)
 	t.metrics.inboundDroppedPacketsTotal.Add(usermetric.DropLabels{

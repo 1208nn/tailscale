@@ -3507,9 +3507,6 @@ func TestConnectorRealIPForTransitIPConnection(t *testing.T) {
 			wantErr: nil,
 		},
 		{
-			// The mapping is there, but the grant it was registered under
-			// does not reach this port. See [TestConnectorGrantEnforcement]
-			// for the matching itself.
 			name:    "mapped-src-and-transit-ip-ungranted-port",
 			src:     mappedSrc,
 			tip:     mappedTip,

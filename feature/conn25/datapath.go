@@ -55,9 +55,7 @@ type Conn25Datapath interface {
 	//
 	// It is called only for a packet the datapath has no flow installed for, so
 	// implementations enforcing a grant enforce it once per flow rather than once
-	// per packet. A grant that stops permitting what it used to keeps carrying
-	// the flows it permitted before, for as long as they stay out of the idle
-	// timeout; withdrawing those needs the flows evicted from the table.
+	// per packet.
 	ConnectorRealIPForTransitIPConnection(p *packet.Parsed) (netip.Addr, error)
 
 	// ClientPrepareNewFlowForMagicIP is called before a client-side flow to
@@ -188,12 +186,6 @@ func (dh *datapathHandler) HandlePacketFromWireGuard(p *packet.Parsed, tun *tstu
 	realIP, err := dh.conn25.ConnectorRealIPForTransitIPConnection(p)
 	if err != nil {
 		if errors.Is(err, ErrGrantDenied) {
-			// The peer registered this mapping, but may not use it this way.
-			// This is the admission decision the main filter would have made
-			// had it been able to see the flow table, so it is reported the
-			// way the filter reports its own: logged as a drop, counted as an
-			// ACL drop, and answered with the TSMP that gives the peer a
-			// rejection reason.
 			tun.RejectInboundDueToACL(p, "app connector grant does not permit this protocol and port")
 			return filter.Drop
 		}

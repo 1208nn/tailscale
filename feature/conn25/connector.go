@@ -154,20 +154,7 @@ func (v transitIPVerdict) String() string {
 // See also [Conn25Datapath.ConnectorRealIPForTransitIPConnection].
 //
 // It is reached only for a packet the datapath has no flow installed for, and
-// so is where the peer's grant for the app is enforced: a flow is installed
-// for the packets a grant permits, and every later packet of that flow is
-// forwarded from the flow table without consulting the grant again. A packet
-// to a port the grant does not name has a tuple of its own and so is checked
-// here too, however its TCP flags are set.
-//
-// The permitted protocols and ports are the ones the peer's grant for the app
-// carried when it registered the mapping, which is the only time the grant is
-// read. An edited grant therefore takes effect whenever the mapping happens to
-// be re-registered, at the latest [connectorTransitIPExpiry] later, and not at
-// all for a flow that is already installed, since the datapath answers that
-// from its flow table without reaching here. Narrowing that window needs the
-// stored grant re-read when the packet filter changes, and the flows an
-// outgoing grant permitted evicted.
+// so is where the peer's grant for the app is enforced.
 func (c *connector) realIPForTransitIPConnection(p *packet.Parsed) (netip.Addr, transitIPVerdict) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -229,26 +216,10 @@ func (c *connector) linkLocalAllow(p packet.Parsed) (bool, string) {
 // accepted by this connector. It may if p is addressed to an address in a
 // configured transit IP pool and carries a protocol the datapath can map.
 //
-// It deliberately does not consult the peer's grant for the app, even though
-// the mapping it would need is in hand. The filter runs on every packet, while
-// the datapath answers all but the first packet of a flow from its flow table,
-// so a grant checked here is a grant checked once per packet to decide
-// something that only changes once per flow, under a lock every inbound packet
-// on the connector contends for. The check belongs on the datapath's
-// flow-install path, and lives in [connector.realIPForTransitIPConnection];
-// what this hook decides is only whether the datapath gets to see the packet
-// at all.
-//
-// Accepting here is therefore not a decision that the packet reaches the app.
+// Accepting here is not a decision that the packet reaches the app.
 // The datapath drops what the grant does not permit, and reports the drop as
-// the ACL drop it is through
-// [tailscale.com/net/tstun.Wrapper.RejectInboundDueToACL].
+// the ACL drop it is through [tailscale.com/net/tstun.Wrapper.RejectInboundDueToACL].
 func (c *connector) ingressAllow(p packet.Parsed) (bool, string) {
-	// Drop if:
-	// - Datapath does not support the protocol. Admitting a protocol [isSupportedProtocol]
-	//   excludes would have datapath pass it through untouched, which
-	//   hands the host stack a packet addressed to something it has no route for.
-	// - Packet destination is not in transit IP pool
 	if !c.transitIPInPool(p.Dst.Addr()) || !isSupportedProtocol(p.IPProto) {
 		return false, ""
 	}
