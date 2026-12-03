@@ -1146,6 +1146,60 @@ func (t *Wrapper) injectedRead(res tunInjectedRead, slab []byte, packets []tun.R
 	return n, err
 }
 
+// RejectInboundDueToACL does the same bookkeeping for p, an inbound packet
+// from a peer, as the packet filter does when it drops one: it logs the drop,
+// rate-limited and naming why, counts it against the ACL, and tells the
+// sender via TSMP if p is an IPv4 TCP SYN.
+//
+// It is for a hook that runs after the main filter and takes over an
+// admission decision the filter would otherwise have made, such as the
+// Connectors 2025 datapath deciding whether a peer's grant permits a packet
+// to a transit IP. Without it the filter logs its own accept and the later
+// drop goes unrecorded, so the logs say the opposite of what happened. The
+// caller still has to drop p; this only reports it. Hooks that drop for
+// reasons that are not policy should not call it, since the drop is then not
+// an ACL drop.
+func (t *Wrapper) RejectInboundDueToACL(p *packet.Parsed, why string) {
+	// Match the format the filter logs its own drops in, so the two read the
+	// same in a log.
+	t.limitedLogf("Drop: %v %d %s", p, len(p.Buffer()), why)
+	// Shields up is the main filter's own state, and a hook calling in here
+	// has already made its own decision, so the rejection is always reported
+	// as being due to the ACLs.
+	t.rejectInbound(p, packet.RejectedDueToACLs)
+}
+
+// rejectInbound counts an inbound policy drop of p and, where the sender can
+// be told about it, tells them. reason is how the rejection is described to
+// the sender. It does not log; the filter logs its own drops through
+// [tailscale.com/wgengine/filter.Filter.RunIn] before reaching here.
+func (t *Wrapper) rejectInbound(p *packet.Parsed, reason packet.TailscaleRejectReason) {
+	metricPacketInDropFilter.Add(1)
+	t.metrics.inboundDroppedPacketsTotal.Add(usermetric.DropLabels{
+		Reason: usermetric.ReasonACL,
+	}, 1)
+
+	// Tell them, via TSMP, we're dropping them due to the ACL.
+	// Their host networking stack can translate this into ICMP
+	// or whatnot as required. But notably, their GUI or tailscale CLI
+	// can show them a rejection history with reasons.
+	if p.IPVersion == 4 && p.IPProto == ipproto.TCP && p.TCPFlags&packet.TCPSyn != 0 && !t.disableTSMPRejected {
+		rj := packet.TailscaleRejectedHeader{
+			IPSrc:  p.Dst.Addr(),
+			IPDst:  p.Src.Addr(),
+			Src:    p.Src,
+			Dst:    p.Dst,
+			Proto:  p.IPProto,
+			Reason: reason,
+		}
+		t.TryInjectOutbound(packet.Generate(rj, nil))
+
+		// TODO(bradfitz): also send a TCP RST, after the TSMP message.
+
+		t.notifyConnRejectTSMPSent(rj)
+	}
+}
+
 func (t *Wrapper) filterPacketInboundFromWireGuard(p *packet.Parsed, captHook packet.CaptureCallback, pc *peerConfigTable, gro *gro.GRO) (filter.Response, *gro.GRO) {
 	if captHook != nil {
 		captHook(packet.FromPeer, t.now(), p.Buffer(), p.CaptureMeta)
@@ -1225,34 +1279,11 @@ func (t *Wrapper) filterPacketInboundFromWireGuard(p *packet.Parsed, captHook pa
 	}
 
 	if outcome != filter.Accept {
-		metricPacketInDropFilter.Add(1)
-		t.metrics.inboundDroppedPacketsTotal.Add(usermetric.DropLabels{
-			Reason: usermetric.ReasonACL,
-		}, 1)
-
-		// Tell them, via TSMP, we're dropping them due to the ACL.
-		// Their host networking stack can translate this into ICMP
-		// or whatnot as required. But notably, their GUI or tailscale CLI
-		// can show them a rejection history with reasons.
-		if p.IPVersion == 4 && p.IPProto == ipproto.TCP && p.TCPFlags&packet.TCPSyn != 0 && !t.disableTSMPRejected {
-			rj := packet.TailscaleRejectedHeader{
-				IPSrc:  p.Dst.Addr(),
-				IPDst:  p.Src.Addr(),
-				Src:    p.Src,
-				Dst:    p.Dst,
-				Proto:  p.IPProto,
-				Reason: packet.RejectedDueToACLs,
-			}
-			if filt.ShieldsUp() {
-				rj.Reason = packet.RejectedDueToShieldsUp
-			}
-			t.TryInjectOutbound(packet.Generate(rj, nil))
-
-			// TODO(bradfitz): also send a TCP RST, after the TSMP message.
-
-			t.notifyConnRejectTSMPSent(rj)
+		reason := packet.RejectedDueToACLs
+		if filt.ShieldsUp() {
+			reason = packet.RejectedDueToShieldsUp
 		}
-
+		t.rejectInbound(p, reason)
 		return filter.Drop, gro
 	}
 
